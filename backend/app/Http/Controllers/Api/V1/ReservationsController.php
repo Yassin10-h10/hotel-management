@@ -14,6 +14,59 @@ class ReservationsController extends Controller
 {
     private const BLOCKING_STATUSES = ['pending', 'confirmed', 'checked_in'];
 
+    public function myIndex(Request $request): JsonResponse
+    {
+        $client = $request->user()->client;
+
+        if (! $client) {
+            return response()->json([
+                'message' => 'This account is not linked to a guest profile. Contact reception to link it.',
+            ], 404);
+        }
+
+        return response()->json([
+            'success' => true,
+            'data' => Reservations::with(['client.user', 'room.roomType'])
+                ->where('client_id', $client->id)
+                ->latest('check_in')
+                ->get(),
+        ]);
+    }
+
+    public function storeForCurrentClient(Request $request): JsonResponse
+    {
+        $client = $request->user()->client;
+
+        if (! $client) {
+            return response()->json([
+                'message' => 'This account is not linked to a guest profile. Contact reception to link it.',
+            ], 422);
+        }
+
+        $data = $request->validate([
+            'room_id' => ['required', 'integer', 'exists:rooms,id'],
+            'check_in' => ['required', 'date', 'after_or_equal:today'],
+            'check_out' => ['required', 'date', 'after:check_in'],
+            'guests_count' => ['required', 'integer', 'min:1'],
+        ]);
+
+        $room = Rooms::with('roomType')->findOrFail($data['room_id']);
+        $this->assertCapacity($room, $data['guests_count']);
+        $this->assertAvailable($room->id, $data['check_in'], $data['check_out']);
+
+        $data['client_id'] = $client->id;
+        $data['nights'] = $this->nights($data['check_in'], $data['check_out']);
+        $data['total_amount'] = $this->total($room, $data['nights']);
+        $data['status'] = 'pending';
+
+        $reservation = Reservations::create($data);
+
+        return response()->json([
+            'message' => 'Reservation request sent successfully.',
+            'reservation' => $reservation->load('client.user', 'room.roomType'),
+        ], 201);
+    }
+
     public function index(): JsonResponse
     {
         return response()->json([

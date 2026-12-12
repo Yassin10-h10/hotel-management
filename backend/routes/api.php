@@ -29,6 +29,11 @@ Route::middleware('auth:sanctum')->group(function () {
     Route::post('/logout', [AuthController::class, 'logout']);
 });
 
+Route::middleware(['auth:sanctum', 'role:client'])->prefix('me')->group(function () {
+    Route::get('/reservations', [ReservationsController::class, 'myIndex']);
+    Route::post('/reservations', [ReservationsController::class, 'storeForCurrentClient']);
+});
+
 Route::prefix('v1')->group(function () {
 
     Route::middleware(['auth:sanctum', 'role:admin'])->group(function () {
@@ -41,28 +46,22 @@ Route::prefix('v1')->group(function () {
     });
 
     Route::middleware('auth:sanctum')->group(function () {
-        Route::apiResource('rooms', RoomsController::class)->only(['index', 'show']);
+        Route::apiResource('rooms', RoomsController::class)->only(['index']);
         Route::apiResource('room-type', RoomTypesController::class)->only(['index', 'show']);
     });
 
     Route::middleware(['auth:sanctum', 'role:admin,receptionist'])->group(function () {
-        Route::apiResource('rooms', RoomsController::class)->only(['store', 'update', 'destroy']);
+        Route::apiResource('rooms', RoomsController::class)->only(['show', 'store', 'update', 'destroy']);
         Route::apiResource('room-type', RoomTypesController::class)->only(['store', 'update', 'destroy']);
     });
 
-    Route::middleware('auth:sanctum')->group(function () {
-        Route::apiResource('reservation', ReservationsController::class)->only(['index', 'show', 'store']);
-    });
-
     Route::middleware(['auth:sanctum', 'role:admin,receptionist'])->group(function () {
+        Route::apiResource('reservation', ReservationsController::class)->only(['index', 'show', 'store']);
         Route::apiResource('reservation', ReservationsController::class)->only(['update', 'destroy']);
     });
 
-    Route::middleware('auth:sanctum')->group(function () {
-        Route::apiResource('facture', FactureController::class)->only(['index', 'show']);
-    });
-
     Route::middleware(['auth:sanctum', 'role:admin,receptionist'])->group(function () {
+        Route::apiResource('facture', FactureController::class)->only(['index', 'show']);
         Route::apiResource('facture', FactureController::class)->only(['store', 'update', 'destroy']);
     });
 });

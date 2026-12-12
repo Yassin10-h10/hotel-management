@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { useState } from 'react';
 import { ArrowRight, BedDouble, CalendarCheck, Check, Plus, SlidersHorizontal } from 'lucide-react';
 
 const money = (value) => new Intl.NumberFormat('en-GB', { style: 'currency', currency: 'EUR', maximumFractionDigits: 0 }).format(value);
@@ -37,11 +37,11 @@ export default function Dashboard({ rooms, reservations, setActiveTab, onSelectR
   const maintenance = rooms.filter((room) => room.status === 'Maintenance');
   const totalValue = active.reduce((sum, record) => sum + Number(record.totalAmount || 0), 0);
   const occupancy = rooms.length ? Math.round(occupied / rooms.length * 100) : 0;
-  const visibleUpcoming = useMemo(() => upcoming.filter((record) => {
+  const visibleUpcoming = upcoming.filter((record) => {
     const matchesStatus = reservationFilter === 'All' || record.status === reservationFilter;
     const haystack = `${record.guestName} ${record.id} ${record.roomName} ${record.roomNumber}`.toLowerCase();
     return matchesStatus && haystack.includes(reservationQuery.toLowerCase());
-  }), [upcoming, reservationFilter, reservationQuery]);
+  });
   const scheduledDays = Array.from({ length: 7 }, (_, index) => {
     const date = new Date(today);
     date.setDate(today.getDate() + index);

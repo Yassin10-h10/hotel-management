@@ -1,4 +1,3 @@
-import React from 'react';
 import { ArrowDown, ArrowRight, ArrowUpRight, Award, BedDouble, ConciergeBell, MapPin, Sparkles } from 'lucide-react';
 
 export default function Home({ rooms, isAuthenticated, currentUser, onNavigateLogin, onNavigateAdmin }) {

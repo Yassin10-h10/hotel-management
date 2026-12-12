@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import { useMemo, useState } from 'react';
 import { Pencil, Plus, X } from 'lucide-react';
 
 export default function Rooms({
@@ -29,9 +29,9 @@ export default function Rooms({
     return rooms.filter((room) => room.category === categoryFilter);
   }, [rooms, categoryFilter]);
 
-  const savePrice = (event) => {
+  const savePrice = async (event) => {
     event.preventDefault();
-    if (!updateRoomPrice(priceRoom.id, priceInput)) {
+    if (!await updateRoomPrice(priceRoom.id, priceInput)) {
       setFormError('Enter a nightly rate greater than zero.');
       return;
     }
@@ -39,13 +39,13 @@ export default function Rooms({
     setFormError('');
   };
 
-  const saveRoom = (event) => {
+  const saveRoom = async (event) => {
     event.preventDefault();
     if (rooms.some((room) => String(room.number) === String(roomForm.number).trim())) {
       setFormError('That room number is already in use.');
       return;
     }
-    if (!onAddRoom(roomForm)) {
+    if (!await onAddRoom(roomForm)) {
       setFormError('Check the room number, floor, capacity and nightly rate.');
       return;
     }

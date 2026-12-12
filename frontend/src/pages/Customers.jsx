@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import { useMemo, useState } from 'react';
 import { Search, Mail, Phone, Award } from 'lucide-react';
 
 export default function Customers({ customers }) {
@@ -19,11 +19,7 @@ export default function Customers({ customers }) {
     });
   }, [customers, tierFilter, searchQuery]);
 
-  const tierStyles = {
-    "Founder's Circle": 'bg-[#18364a] text-[#f3f6f8] border-[#18364a]',
-    'Atelier Member': 'bg-[#547b96]/12 text-[#547b96] border-[#547b96]/30',
-    'Returning Guest': 'bg-[#e0e7ec] text-[#18364a] border-[#cad1d7]'
-  };
+  const tierStyles = { Guest: 'bg-[#e0e7ec] text-[#18364a] border-[#cad1d7]' };
 
   return (
     <div className="space-y-8">
@@ -44,9 +40,7 @@ export default function Customers({ customers }) {
         <div className="flex flex-wrap items-center gap-2">
           {[
             'All',
-            "Founder's Circle",
-            'Atelier Member',
-            'Returning Guest'
+            'Guest'
           ].map((tier) => (
             <button
               key={tier}

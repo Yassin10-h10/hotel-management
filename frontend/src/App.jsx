@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { X } from 'lucide-react';
 import Home from './pages/Home';
 import Login from './pages/Login';
@@ -11,6 +11,8 @@ import ContactUs from './pages/ContactUS';
 import Sidebar from './components/Sidebar';
 import Header from './components/Header';
 import { INITIAL_ROOMS, INITIAL_RESERVATIONS, INITIAL_CUSTOMERS } from './data';
+import { createMyReservation, createReservation, createRoom, fetchClients, fetchMyReservations, fetchReservations, fetchRooms, saveReservationStatus, saveRoomPrice, saveRoomStatus } from './services/hotelApi';
+import api from './services/api';
 
 const dateAfter = (days) => {
   const date = new Date();
@@ -26,8 +28,8 @@ const loadRooms = () => {
   return INITIAL_ROOMS;
 };
 
-export default function App() {
-  const [viewMode, setViewMode] = useState('home');
+export default function App({ initialViewMode = 'home' }) {
+  const [viewMode, setViewMode] = useState(initialViewMode);
   const [contactReturnMode, setContactReturnMode] = useState('home');
   const [activeTab, setActiveTab] = useState('dashboard');
   const [mobileOpen, setMobileOpen] = useState(false);
@@ -41,8 +43,11 @@ export default function App() {
   const [rooms, setRooms] = useState(loadRooms);
   const [reservations, setReservations] = useState(INITIAL_RESERVATIONS);
   const [customers, setCustomers] = useState(INITIAL_CUSTOMERS);
+  const [apiError, setApiError] = useState('');
 
   const [bookingModalOpen, setBookingModalOpen] = useState(false);
+  const [bookingError, setBookingError] = useState('');
+  const [bookingSubmitting, setBookingSubmitting] = useState(false);
   const [bookingForm, setBookingForm] = useState({
     guestName: '',
     email: '',
@@ -54,19 +59,16 @@ export default function App() {
     notes: ''
   });
 
-  const persistRooms = (update) => setRooms((current) => {
-    const next = typeof update === 'function' ? update(current) : update;
-    try { localStorage.setItem('maison-rooms', JSON.stringify(next)); } catch { /* Room edits remain available for this session. */ }
-    return next;
-  });
-
   const openBookingWithRoom = (roomNumber = '101') => {
+    setBookingError('');
+    const nextRoomNumber = roomNumber || rooms.find((room) => room.status === 'Available')?.number || '101';
+    const nextRoom = rooms.find((room) => String(room.number) === String(nextRoomNumber));
     setBookingForm((prev) => ({
       ...prev,
-      roomNumber:
-        roomNumber ||
-        rooms.find((room) => room.status === 'Available')?.number ||
-        '101'
+      guestName: viewMode === 'client' ? currentUser?.name || '' : prev.guestName,
+      email: viewMode === 'client' ? currentUser?.email || '' : prev.email,
+      roomNumber: nextRoomNumber,
+      guests: Math.min(prev.guests, nextRoom?.capacity || 1)
     }));
     setBookingModalOpen(true);
   };
@@ -76,9 +78,37 @@ export default function App() {
     setIsAuthenticated(true);
     setViewMode(userObj.space === 'client' ? 'client' : 'staff');
     setActiveTab('dashboard');
+    setApiError('');
+    if (userObj.space !== 'client') {
+      Promise.all([fetchRooms(), fetchReservations(), fetchClients()]).then(([nextRooms, nextReservations, nextClients]) => {
+        const clientsById = new Map(nextClients.map((client) => [String(client.id), client]));
+        setRooms(nextRooms); setReservations(nextReservations.map((reservation) => ({ ...reservation, email: reservation.email || clientsById.get(String(reservation.clientId))?.email || '' }))); setCustomers(nextClients);
+      }).catch((error) => {
+        setApiError(error.message || 'Could not load hotel data from Laravel.');
+        setRooms([]); setReservations([]); setCustomers([]);
+      });
+    } else {
+      setCustomers([]);
+      fetchRooms()
+        .then(setRooms)
+        .catch((error) => { setApiError(error.message || 'Could not load rooms from Laravel.'); setRooms([]); });
+      fetchMyReservations()
+        .then(setReservations)
+        .catch((error) => { setApiError(error.message || 'Could not load your reservations.'); setReservations([]); });
+    }
   };
 
+  useEffect(() => {
+    if (!localStorage.getItem('ouyy-api-token')) return;
+    api.get('/api/user').then((response) => {
+      const user = response.data;
+      handleLoginSuccess({ name: user.name, email: user.email, space: user.role, role: user.role });
+    }).catch(() => api.setToken(null));
+  }, []);
+
   const handleLogout = () => {
+    api.post('/api/logout').catch(() => {});
+    api.setToken(null);
     setIsAuthenticated(false);
     setCurrentUser(null);
     setViewMode('home');
@@ -90,28 +120,26 @@ export default function App() {
     return next;
   });
 
-  const updateRoomStatus = (roomId, newStatus) => {
-    persistRooms((prev) =>
-      prev.map((room) =>
-        room.id === roomId
-          ? {
-              ...room,
-              status: newStatus,
-              guest: newStatus === 'Available' ? null : room.guest
-            }
-          : room
-      )
-    );
+  const updateRoomStatus = async (roomId, newStatus) => {
+    const room = rooms.find((item) => item.id === roomId);
+    if (!room) return false;
+    try {
+      await saveRoomStatus(room, newStatus);
+      setRooms((prev) => prev.map((item) => item.id === roomId ? { ...item, status: newStatus, guest: newStatus === 'Available' ? null : item.guest } : item));
+      return true;
+    } catch (error) { setApiError(error.message); return false; }
   };
 
-  const updateRoomPrice = (roomId, price) => {
+  const updateRoomPrice = async (roomId, price) => {
     const nextPrice = Number(price);
     if (!Number.isFinite(nextPrice) || nextPrice <= 0) return false;
-    persistRooms((prev) => prev.map((room) => room.id === roomId ? { ...room, price: nextPrice } : room));
-    return true;
+    const selected = rooms.find((room) => room.id === roomId);
+    if (!selected) return false;
+    try { await saveRoomPrice(selected, nextPrice); setRooms((prev) => prev.map((room) => room.roomTypeId === selected.roomTypeId ? { ...room, price: nextPrice } : room)); return true; }
+    catch (error) { setApiError(error.message); return false; }
   };
 
-  const addRoom = (details) => {
+  const addRoom = async (details) => {
     const number = String(details.number).trim();
     if (!number || rooms.some((room) => String(room.number) === number)) return false;
     const newRoom = {
@@ -130,117 +158,51 @@ export default function App() {
       guest: null
     };
     if (![newRoom.floor, newRoom.price, newRoom.capacity].every(Number.isFinite) || newRoom.price <= 0 || newRoom.capacity <= 0) return false;
-    persistRooms((prev) => [...prev, newRoom]);
-    return true;
+    try { const saved = await createRoom(newRoom, rooms); setRooms((prev) => [...prev, saved]); return true; }
+    catch (error) { setApiError(error.message); return false; }
   };
 
-  const updateReservationStatus = (resId, newStatus) => {
+  const updateReservationStatus = async (resId, newStatus) => {
     const targetRes = reservations.find((reservation) => reservation.id === resId);
-
-    setReservations((prev) =>
-      prev.map((reservation) =>
-        reservation.id === resId
-          ? { ...reservation, status: newStatus }
-          : reservation
-      )
-    );
-
-    if (targetRes) {
-      if (newStatus === 'Checked In') {
-        persistRooms((prev) =>
-          prev.map((room) =>
-            room.number === targetRes.roomNumber
-              ? {
-                  ...room,
-                  status: 'Occupied',
-                  guest: targetRes.guestName
-                }
-              : room
-          )
-        );
-      } else if (newStatus === 'Cancelled') {
-        persistRooms((prev) =>
-          prev.map((room) =>
-            room.number === targetRes.roomNumber &&
-            room.guest === targetRes.guestName
-              ? { ...room, status: 'Available', guest: null }
-              : room
-          )
-        );
-      }
-    }
+    if (!targetRes) return;
+    try {
+      await saveReservationStatus(targetRes, newStatus);
+      setReservations((prev) => prev.map((reservation) => reservation.id === resId ? { ...reservation, status: newStatus } : reservation));
+      if (newStatus === 'Checked In') setRooms((prev) => prev.map((room) => room.id === targetRes.roomId ? { ...room, status: 'Occupied', guest: targetRes.guestName } : room));
+      if (newStatus === 'Cancelled') setRooms((prev) => prev.map((room) => room.id === targetRes.roomId ? { ...room, status: 'Available', guest: null } : room));
+    } catch (error) { setApiError(error.message); }
   };
 
-  const handleCreateBooking = (event) => {
+  const handleCreateBooking = async (event) => {
     event.preventDefault();
-    if (!bookingForm.guestName.trim() || !bookingForm.email.trim()) return;
+    setBookingError('');
+    if (viewMode !== 'client' && (!bookingForm.guestName.trim() || !bookingForm.email.trim())) {
+      setBookingError('Enter the guest name and email before confirming the reservation.');
+      return;
+    }
 
     const selectedRoom =
       rooms.find((room) => room.number === bookingForm.roomNumber) || rooms[0];
 
-    const nights = Math.max(
-      1,
-      Math.round(
-        (new Date(bookingForm.checkOut) - new Date(bookingForm.checkIn)) /
-          (1000 * 60 * 60 * 24)
-      )
-    );
-
-    const newReservation = {
-      id: `OY-${Math.floor(4100 + Math.random() * 899)}`,
-      guestName: bookingForm.guestName,
-      email: bookingForm.email,
-      roomNumber: selectedRoom.number,
-      roomName: selectedRoom.name,
-      checkIn: bookingForm.checkIn,
-      checkOut: bookingForm.checkOut,
-      guests: Number(bookingForm.guests),
-      totalAmount: selectedRoom.price * nights,
-      status: bookingForm.status
-    };
+    let newReservation;
+    setBookingSubmitting(true);
+    try {
+      newReservation = viewMode === 'client'
+        ? await createMyReservation(bookingForm, rooms)
+        : await createReservation(bookingForm, rooms, customers);
+    } catch (error) {
+      setBookingError(error.message || 'Could not create reservation.');
+      setBookingSubmitting(false);
+      return;
+    }
 
     setReservations((prev) => [newReservation, ...prev]);
 
-    if (bookingForm.status === 'Checked In') {
-      persistRooms((prev) =>
-        prev.map((room) =>
-          room.number === selectedRoom.number
-            ? {
-                ...room,
-                status: 'Occupied',
-                guest: bookingForm.guestName
-              }
-            : room
-        )
-      );
-    }
-
-    setCustomers((prev) => {
-      const alreadyExists = prev.some(
-        (customer) =>
-          customer.email.toLowerCase() === bookingForm.email.toLowerCase()
-      );
-
-      if (alreadyExists) return prev;
-
-      return [
-        {
-          id: `GST-0${prev.length + 1}`,
-          name: bookingForm.guestName,
-          email: bookingForm.email,
-          phone: '+33 1 45 20 88 14',
-          tier: 'Returning Guest',
-          totalStays: 1,
-          totalSpent: newReservation.totalAmount,
-          lastVisit: 'Nov 2026',
-          preferences:
-            bookingForm.notes.trim() || 'Welcome herbal infusion on arrival'
-        },
-        ...prev
-      ];
-    });
+    if (bookingForm.status === 'Checked In') await updateRoomStatus(selectedRoom.id, 'Occupied');
 
     setBookingModalOpen(false);
+    setBookingError('');
+    setBookingSubmitting(false);
     setBookingForm({
       guestName: '',
       email: '',
@@ -307,6 +269,7 @@ export default function App() {
             onLogout={handleLogout}
           />
             <main className="admin-content">
+              {apiError && <div role="alert" className="mb-4 rounded border border-[#d7a7a7] bg-[#fff5f5] px-4 py-3 text-sm text-[#7d3030]">{apiError}</div>}
               {activeTab === 'dashboard' && (
                 <Dashboard
                   rooms={rooms}
@@ -366,7 +329,7 @@ export default function App() {
             </div>
 
             <form onSubmit={handleCreateBooking} className="mt-5 space-y-4">
-              <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+              {viewMode !== 'client' && <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
                 <div>
                   <label className="mb-1.5 block text-xs font-medium text-[#18364a]">
                     Guest Full Name
@@ -404,7 +367,7 @@ export default function App() {
                     className="w-full rounded-md border border-[#cad1d7] bg-[#f3f6f8] px-3.5 py-2 text-sm text-[#18364a] focus:border-[#18364a] focus:outline-none"
                   />
                 </div>
-              </div>
+              </div>}
 
               <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
                 <div>
@@ -413,12 +376,14 @@ export default function App() {
                   </label>
                   <select
                     value={bookingForm.roomNumber}
-                    onChange={(event) =>
+                    onChange={(event) => {
+                      const nextRoom = rooms.find((room) => String(room.number) === event.target.value);
                       setBookingForm({
                         ...bookingForm,
-                        roomNumber: event.target.value
-                      })
-                    }
+                        roomNumber: event.target.value,
+                        guests: Math.min(bookingForm.guests, nextRoom?.capacity || 1)
+                      });
+                    }}
                     className="w-full rounded-md border border-[#cad1d7] bg-[#f3f6f8] px-3.5 py-2 text-sm text-[#18364a] focus:border-[#18364a] focus:outline-none"
                   >
                     {rooms.map((room) => (
@@ -430,6 +395,20 @@ export default function App() {
                 </div>
 
                 <div>
+                  <label className="mb-1.5 block text-xs font-medium text-[#18364a]">Number of guests</label>
+                  <select
+                    value={bookingForm.guests}
+                    onChange={(event) => setBookingForm({ ...bookingForm, guests: Number(event.target.value) })}
+                    className="w-full rounded-md border border-[#cad1d7] bg-[#f3f6f8] px-3.5 py-2 text-sm text-[#18364a] focus:border-[#18364a] focus:outline-none"
+                  >
+                    {Array.from({ length: Math.max(1, rooms.find((room) => String(room.number) === String(bookingForm.roomNumber))?.capacity || 1) }, (_, index) => index + 1).map((count) => (
+                      <option key={count} value={count}>{count} {count === 1 ? 'guest' : 'guests'}</option>
+                    ))}
+                  </select>
+                </div>
+              </div>
+
+              {viewMode !== 'client' && <div>
                   <label className="mb-1.5 block text-xs font-medium text-[#18364a]">
                     Arrival Status
                   </label>
@@ -447,8 +426,7 @@ export default function App() {
                     <option value="Checked In">Checked In (Immediate)</option>
                     <option value="Pending">Pending</option>
                   </select>
-                </div>
-              </div>
+              </div>}
 
               <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
                 <div>
@@ -516,11 +494,13 @@ export default function App() {
                 </button>
                 <button
                   type="submit"
+                  disabled={bookingSubmitting}
                   className="rounded-[6px] bg-[#18364a] px-6 py-2.5 text-xs font-medium text-[#f3f6f8] hover:bg-[#547b96]"
                 >
-                  Confirm Reservation
+                  {bookingSubmitting ? 'Creating reservation…' : 'Confirm Reservation'}
                 </button>
               </div>
+              {bookingError && <p role="alert" className="mt-3 rounded border border-[#d7a7a7] bg-[#fff5f5] px-3 py-2 text-xs text-[#7d3030]">{bookingError}</p>}
             </form>
           </div>
         </div>
