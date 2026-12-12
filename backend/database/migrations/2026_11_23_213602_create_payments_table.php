@@ -13,13 +13,15 @@ return new class extends Migration
     {
         Schema::create('payments', function (Blueprint $table) {
             $table->id();
-            $table->foreignId('reservation_id')->constrained()->cascadeOnDelete();
-            $table->decimal('montant');
-            $table->string('payment_method');
+            $table->foreignId('reservation_id')->constrained()->restrictOnDelete();
+            $table->decimal('amount', 10, 2);
+            $table->enum('payment_method', ['cash', 'card', 'bank_transfer', 'online'])->default('cash');
             $table->date('payment_date');
-            $table->string('status');
-            $table->string('reference');
+            $table->enum('status', ['pending', 'completed', 'failed', 'refunded'])->default('completed');
+            $table->string('reference')->nullable()->unique();
             $table->timestamps();
+
+            $table->index(['reservation_id', 'status']);
         });
     }
 

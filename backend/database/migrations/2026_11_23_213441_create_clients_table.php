@@ -13,14 +13,17 @@ return new class extends Migration
     {
         Schema::create('clients', function (Blueprint $table) {
             $table->id();
-            $table->foreignId('user_id')->constrained()->cascadeOnDelete();
-            $table->string('first_name' , 100);
-            $table->string('last_name' , 100);
-            $table->string('phone');
-            $table->string('adresse');
-            $table->enum('identity_type', ['CIN', 'Passport', 'Risident_Card']);
-            $table->string('identity_number');
+            $table->foreignId('user_id')->nullable()->constrained()->nullOnDelete();
+            $table->string('first_name', 100);
+            $table->string('last_name', 100);
+            $table->string('phone', 30);
+            $table->string('address')->nullable();
+            $table->enum('identity_type', ['CIN', 'Passport', 'Resident_Card']);
+            $table->string('identity_number', 50);
             $table->timestamps();
+
+            $table->unique(['identity_type', 'identity_number']);
+            $table->index(['last_name', 'first_name']);
         });
     }
 

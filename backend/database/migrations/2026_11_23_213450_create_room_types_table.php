@@ -13,10 +13,10 @@ return new class extends Migration
     {
         Schema::create('room_types', function (Blueprint $table) {
             $table->id();
-            $table->string('name');
+            $table->string('name')->unique();
             $table->text('description')->nullable();
-            $table->integer('capacity');
-            $table->decimal('base_price');
+            $table->unsignedSmallInteger('capacity');
+            $table->decimal('base_price', 10, 2);
             $table->timestamps();
         });
     }

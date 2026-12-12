@@ -13,13 +13,16 @@ return new class extends Migration
     {
         Schema::create('factures', function (Blueprint $table) {
             $table->id();
-            $table->foreignId('reservation_id')->constrained()->cascadeOnDelete();
-            $table->string('invoice_number');
+            $table->foreignId('reservation_id')->constrained()->restrictOnDelete();
+            $table->string('invoice_number')->unique();
             $table->date('issue_date');
-            $table->decimal('subtotal');
-            $table->decimal('tax_amount');
-            $table->decimal('total_amount');
-            $table->string('status');
+            $table->decimal('subtotal', 10, 2);
+            $table->decimal('tax_amount', 10, 2)->default(0);
+            $table->decimal('total_amount', 10, 2);
+            $table->enum('status', ['draft', 'issued', 'paid', 'cancelled'])->default('draft');
+            $table->timestamps();
+
+            $table->index(['status', 'issue_date']);
         });
     }
 
